@@ -1,0 +1,9 @@
+{
+    "gitlens.ai.generateCommitMessage.customInstructions": "커밋 유형은 feat, fix, docs, refactor, chore 중 선택한다. 형식은 <type>: <Jira 이슈 키> <변경 내용>으로 작성한다. 변경 내용은 한글로 작성한다. Jira 이슈 키를 임의로 생성하지 않는다. 제목은 72자 이내로 작성한다. 본문 없이 제목 한 줄만 출력한다.",
+
+    "github.copilot.chat.commitMessageGeneration.instructions": [
+        {
+            "text": "커밋 유형은 feat, fix, docs, refactor, chore 중 선택한다. 형식은 <type>: <Jira 이슈 키> <변경 내용>으로 작성한다. 변경 내용은 한글로 작성한다. Jira 이슈 키를 임의로 생성하지 않는다. 제목은 72자 이내로 작성한다. 본문 없이 제목 한 줄만 출력한다."
+        }
+    ]
+}
