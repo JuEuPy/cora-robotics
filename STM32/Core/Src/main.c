@@ -21,9 +21,12 @@
 #include "adc.h"
 #include "dma.h"
 #include "i2c.h"
+#include "stm32f4xx_hal.h"
+#include "stm32f4xx_hal_gpio.h"
 #include "tim.h"
 #include "usart.h"
 #include "gpio.h"
+#include "apMain.h"
 
 /* Private includes ----------------------------------------------------------*/
 /* USER CODE BEGIN Includes */
@@ -100,7 +103,8 @@ int main(void)
   MX_TIM5_Init();
   MX_USART2_UART_Init();
   /* USER CODE BEGIN 2 */
-
+  apInit();
+  apMain();
   /* USER CODE END 2 */
 
   /* Infinite loop */
@@ -108,7 +112,8 @@ int main(void)
   while (1)
   {
     /* USER CODE END WHILE */
-
+    // HAL_GPIO_TogglePin(GPIOC,GPIO_PIN_13);
+    // HAL_Delay(500);
     /* USER CODE BEGIN 3 */
   }
   /* USER CODE END 3 */
