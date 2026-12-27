@@ -188,8 +188,43 @@ bool IsEmergencyStopActive(void);
 
 ## 3. 코드 형식 및 모듈 구성
 
-- 들여쓰기는 공백 4칸을 권장하고 중괄호는 Allman Style을 사용한다.
+### 3.1. C/C++ 코드 정렬
+
+- 탭 대신 공백 4칸으로 한 단계씩 들여쓴다.
+- 함수, 조건문, 반복문의 여는 중괄호는 다음 줄에 둔다(Allman). 닫는 중괄호와 `else`도 각각 별도 줄에 둔다.
+- 제어문 키워드와 여는 괄호 사이는 한 칸 띄운다. 함수 호출은 함수명과 괄호를 붙인다.
+- 대입 연산자와 이항 비교 연산자 양쪽은 한 칸씩 띄운다.
 - 조건문과 반복문은 실행문이 한 줄이어도 중괄호를 사용하는 것을 권장한다.
+
+```c
+if (a > 0)
+{
+    a = 1;
+}
+else
+{
+    a = 2;
+}
+```
+
+자동 정렬에는 clang-format을 사용한다. 아래는 프로젝트 루트의 `.clang-format`에 사용할 설정 예시다. 직접 작성하거나 수정한 C/C++ 코드에만 적용하고, 자동 생성 코드와 외부 라이브러리는 제외한다.
+
+```yaml
+BasedOnStyle: LLVM
+BreakBeforeBraces: Allman
+IndentWidth: 4
+TabWidth: 4
+UseTab: Never
+SpaceBeforeParens: ControlStatements
+SpaceBeforeAssignmentOperators: true
+AllowShortFunctionsOnASingleLine: None
+AllowShortIfStatementsOnASingleLine: Never
+AllowShortLoopsOnASingleLine: false
+AllowShortBlocksOnASingleLine: Never
+```
+
+### 3.2. 모듈 구성
+
 - 모든 자체 헤더에 중복되지 않는 UPPER_SNAKE_CASE Header Guard를 작성한다.
 - 같은 모듈의 `.c`와 `.h`는 동일한 기본 이름을 사용한다.
 - 주석은 설계 의도, 복잡한 연산, 하드웨어 제약 및 예외 처리 이유를 설명한다. 추가 구현은 `TODO`, 알려진 수정 필요 문제는 `FIXME`로 표시한다.
