@@ -1,3 +1,5 @@
 **
 !ubuntu/
 !ubuntu/Dockerfile
+!jetson/
+!jetson/Dockerfile

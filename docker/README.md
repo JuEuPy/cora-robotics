@@ -1,8 +1,15 @@
-# CORA Ubuntu 관제 PC 빌드 환경
+# CORA Linux 빌드 환경
 
-개발 PC의 WSL2 Ubuntu 24.04에서 Linux x86-64용 C11 및 C++17 프로그램을 빌드한다. Qt Widgets, OpenCV, cJSON을 사용한다. Jetson용 ARM64 이미지와 STM32 펌웨어는 이 절차의 대상에서 제외한다.
+| 빌드 대상 | 이미지 | 사용법 |
+| --- | --- | --- |
+| Ubuntu 관제 PC · x86-64 | `cora-ubuntu-build:dev` | 아래 절차 |
+| Jetson · ARM64 | `cora-jetson-build:dev` | [Jetson 크로스 컴파일](jetson/README.md) |
 
-## 1. 이미지 만들기
+## Ubuntu 관제 PC
+
+개발 PC의 WSL2 Ubuntu 24.04에서 Linux x86-64용 C11 및 C++17 프로그램을 빌드한다. Qt Widgets, OpenCV, cJSON을 사용한다. STM32 펌웨어는 기존 Windows 빌드 환경을 유지한다.
+
+### 1. 이미지 만들기
 
 Docker Engine이 실행 중인 WSL 터미널에서 저장소 루트로 이동한다. 아래 명령은 일반 사용자로 실행하고 Docker 접근에만 sudo를 사용한다.
 
@@ -13,7 +20,7 @@ sudo docker build --platform linux/amd64 \
 
 빌드 컨텍스트는 `docker/`다. `docker/.dockerignore`는 이미지에 필요한 파일만 허용한다. 샘플과 제품 소스는 빌드 이미지에 복사하지 않으므로 소스만 수정한 경우 아래 검사부터 다시 실행한다.
 
-## 2. 이미지 검증
+### 2. 이미지 검증
 
 호스트의 일반 사용자 UID와 GID로 빌드한다. 샘플은 읽기 전용으로 연결하고 `~/.cache/cora/build/cora-robotics/docker/ubuntu-x86_64/check/<구성>`에 결과를 남긴다. Qt는 offscreen 플러그인을 사용하므로 화면 연결이 필요 없다.
 
@@ -36,7 +43,7 @@ sudo docker run --rm --network none --user "$(id -u):$(id -g)" -e HOME=/tmp \
 
 각 구성에서 `cjson`과 `qt_opencv` 두 테스트가 통과하고 ELF의 Machine이 x86-64인지 확인한다. 첫 테스트는 C에서 JSON을 읽는다. 두 번째 테스트는 Qt와 OpenCV의 C++ API를 사용해 행렬의 비영 픽셀 수를 계산하고 위젯의 텍스트를 검사한다. 실제 제품 GUI 표시, 장비 통신과 배포는 별도 검증한다.
 
-## 3. 버전 확인
+### 3. 버전 확인
 
 ```bash
 sudo docker run --rm --network none cora-ubuntu-build:dev bash -ec '
