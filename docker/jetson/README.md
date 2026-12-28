@@ -70,6 +70,20 @@ sudo docker run --rm --network none --user "$(id -u):$(id -g)" -e HOME=/tmp \
 
 ## 3. 실물 실행
 
+### 배포 스크립트로 실행
+
+WSL2의 저장소 루트에서 실행한다. 먼저 원하는 구성을 `build.sh`로 빌드하고, WSL에서 SSH 호스트 키를 확인한 Jetson 주소를 입력한다.
+
+```bash
+read -r -p 'Jetson 사용자@호스트: ' target
+bash docker/jetson/build.sh Debug
+bash docker/jetson/deploy.sh "$target" Debug
+```
+
+`build.sh`와 `deploy.sh` 모두 구성을 생략하면 `Release`를 사용한다. `deploy.sh`는 선택한 구성의 `check_c`와 `check_cpp`를 Jetson의 임시 디렉터리로 전송해 실행한다. 두 프로그램이 모두 통과하면 `GNU11 AArch64 PASS`와 `C++17 AArch64 PASS`가 출력된다.
+
+### 세 구성 수동 전송 및 실행
+
 실물 실행 전에 Debug, RelWithDebInfo, Release 세 구성을 모두 빌드한다. 2절의 빌드 스크립트를 구성별로 한 번씩 실행하거나, 수동 빌드 명령을 한 번 실행하면 된다.
 
 SSH 호스트 키를 확인한 Jetson 주소를 사용한다. 아래 명령은 WSL에서 실행하며, Windows OpenSSH와 WSL의 접속 설정은 별개다. 장치에는 임시 폴더만 만들고 패키지는 설치하지 않는다.
