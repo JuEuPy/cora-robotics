@@ -1,0 +1,63 @@
+cmake_minimum_required(VERSION 3.28)
+project(cora_jetson LANGUAGES C)
+
+find_package(Threads REQUIRED)
+
+add_subdirectory(
+    ${CMAKE_CURRENT_SOURCE_DIR}/../common
+    ${CMAKE_CURRENT_BINARY_DIR}/common
+)
+
+add_library(cora_jetson_logger_port STATIC
+    src/logger_port.c
+)
+
+target_include_directories(cora_jetson_logger_port PUBLIC
+    ${CMAKE_CURRENT_SOURCE_DIR}/Inc
+    ${CMAKE_CURRENT_SOURCE_DIR}/../common
+)
+
+target_compile_features(cora_jetson_logger_port PUBLIC c_std_11)
+target_link_libraries(cora_jetson_logger_port PRIVATE Threads::Threads)
+
+add_executable(cora_jetson
+    main.c
+)
+target_sources(cora_jetson PRIVATE
+    "$<$<CONFIG:Debug>:${CMAKE_CURRENT_SOURCE_DIR}/src/debug_cli.c>"
+)
+target_compile_definitions(cora_jetson PRIVATE
+    $<$<CONFIG:Debug>:CORA_DEBUG_CLI_ENABLED=1>
+)
+target_link_libraries(cora_jetson PRIVATE cora_logger cora_jetson_logger_port)
+
+add_executable(test_logger_port tests/test_logger_port.c)
+target_link_libraries(test_logger_port PRIVATE cora_jetson_logger_port)
+
+add_executable(test_logger_async tests/test_logger_async.c)
+target_link_libraries(test_logger_async PRIVATE cora_logger cora_jetson_logger_port Threads::Threads)
+
+foreach(target cora_logger cora_jetson_logger_port cora_jetson test_logger_port test_logger_async)
+    set_target_properties(${target} PROPERTIES
+        C_STANDARD 11
+        C_STANDARD_REQUIRED ON
+        C_EXTENSIONS ON
+    )
+    target_compile_options(${target} PRIVATE -Wall -Wextra -Wshadow -Wconversion)
+endforeach()
+
+if(NOT CMAKE_CROSSCOMPILING)
+    enable_testing()
+    add_test(NAME logger_port COMMAND test_logger_port)
+    add_test(NAME logger_async
+        COMMAND ${CMAKE_COMMAND}
+                -DASYNC_EXECUTABLE=$<TARGET_FILE:test_logger_async>
+                -P ${CMAKE_CURRENT_SOURCE_DIR}/tests/test_logger_async.cmake
+    )
+    add_test(NAME debug_cli
+        COMMAND ${CMAKE_COMMAND}
+                -DCLI_EXECUTABLE=$<TARGET_FILE:cora_jetson>
+                -DEXPECT_DEBUG_CLI=$<IF:$<CONFIG:Debug>,ON,OFF>
+                -P ${CMAKE_CURRENT_SOURCE_DIR}/tests/test_debug_cli.cmake
+    )
+endif()
