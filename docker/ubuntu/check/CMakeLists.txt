@@ -1,0 +1,35 @@
+cmake_minimum_required(VERSION 3.28)
+project(cora_ubuntu_check LANGUAGES C CXX)
+
+set(CMAKE_C_STANDARD 11)
+set(CMAKE_C_STANDARD_REQUIRED ON)
+set(CMAKE_C_EXTENSIONS ON)
+set(CMAKE_CXX_STANDARD 17)
+set(CMAKE_CXX_STANDARD_REQUIRED ON)
+set(CMAKE_CXX_EXTENSIONS OFF)
+set(CMAKE_EXPORT_COMPILE_COMMANDS ON)
+
+foreach(lang C CXX)
+    set(CMAKE_${lang}_FLAGS_DEBUG "-Og -g3")
+    set(CMAKE_${lang}_FLAGS_RELWITHDEBINFO "-O2 -g -DNDEBUG")
+    set(CMAKE_${lang}_FLAGS_RELEASE "-O2 -DNDEBUG")
+endforeach()
+
+find_package(PkgConfig REQUIRED)
+pkg_check_modules(CJSON REQUIRED IMPORTED_TARGET libcjson)
+find_package(Qt6 REQUIRED COMPONENTS Widgets)
+find_package(OpenCV REQUIRED COMPONENTS core)
+
+enable_testing()
+add_executable(check_json check_json.c)
+target_link_libraries(check_json PRIVATE PkgConfig::CJSON)
+add_test(NAME cjson COMMAND check_json)
+
+add_executable(check_gui check_gui.cpp)
+target_link_libraries(check_gui PRIVATE Qt6::Widgets opencv_core)
+add_test(NAME qt_opencv COMMAND check_gui)
+set_tests_properties(qt_opencv PROPERTIES ENVIRONMENT "QT_QPA_PLATFORM=offscreen")
+
+foreach(target check_json check_gui)
+    target_compile_options(${target} PRIVATE -Wall -Wextra -Wshadow -Wconversion)
+endforeach()

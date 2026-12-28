@@ -1,0 +1,7 @@
+# Linux build outputs and machine-specific CMake settings
+/UBUNTU/build/
+/JETSON/build/
+/UBUNTU/CMakeUserPresets.json
+/JETSON/CMakeUserPresets.json
+/dist/
+/JETSON/**/*.engine
