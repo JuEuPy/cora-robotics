@@ -9,6 +9,23 @@
 
 개발 PC의 WSL2 Ubuntu 24.04에서 Linux x86-64용 C11 및 C++17 프로그램을 빌드한다. Qt Widgets, OpenCV, cJSON을 사용한다. STM32 펌웨어는 기존 Windows 빌드 환경을 유지한다.
 
+### WSL2에서 빌드 결과 실행
+
+WSL2 Ubuntu 24.04에서 처음 실행할 때 Qt 런타임과 offscreen 플랫폼 플러그인을 설치한다.
+
+```bash
+sudo apt update && sudo apt install --no-install-recommends libqt6widgets6t64 qt6-qpa-plugins
+```
+
+빌드가 끝난 뒤 같은 WSL 터미널에서 Release 샘플을 실행한다.
+
+```bash
+release="$HOME/.cache/cora/build/cora-robotics/docker/ubuntu-x86_64/check/Release"
+"$release/check_json" && QT_QPA_PLATFORM=offscreen "$release/check_gui"
+```
+
+두 프로그램이 종료 코드 0으로 끝나면 WSL 직접 실행 검증을 통과한 것이다.
+
 ### 1. 이미지 만들기
 
 Docker Engine이 실행 중인 WSL 터미널에서 저장소 루트로 이동한다. 아래 명령은 일반 사용자로 실행하고 Docker 접근에만 sudo를 사용한다.
