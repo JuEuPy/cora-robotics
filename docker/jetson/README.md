@@ -20,6 +20,20 @@ sudo docker run --rm --network none cora-jetson-build:dev bash -ec '
 
 ## 2. 샘플 빌드 및 ELF 검사
 
+### 빌드 스크립트 사용법
+
+WSL2에서 `cora-jetson-build:dev` 이미지를 준비한 뒤, 저장소 루트에서 원하는 구성의 명령 하나를 실행한다.
+
+```bash
+bash docker/jetson/build.sh                 # Release (기본값)
+bash docker/jetson/build.sh Debug
+bash docker/jetson/build.sh RelWithDebInfo
+```
+
+스크립트는 `check_c`와 `check_cpp`를 빌드하고 두 ELF의 대상 아키텍처가 `AArch64`인지 확인한다. 결과물은 `~/.cache/cora/build/cora-robotics/docker/jetson-aarch64/toolchain/<구성>/`에 생성된다.
+
+### 수동 빌드 및 추가 검사
+
 WSL 일반 사용자로 실행한다. Jetson용 CMake 프로젝트는 `jetson_aarch64.cmake`로 대상 OS, 아키텍처, C/C++ 컴파일러를 지정한다. 아래 명령은 기존 검사 캐시와 구분하여 `toolchain` 디렉터리에 빌드한다.
 
 ```bash
@@ -52,7 +66,11 @@ sudo docker run --rm --network none --user "$(id -u):$(id -g)" -e HOME=/tmp \
 
 컴파일 데이터베이스에는 컴파일러의 내장 매크로가 포함되지 않는다. 두 컴파일러에서 `__aarch64__` 값을 확인한 후 Cppcheck에 전달한다.
 
+
+
 ## 3. 실물 실행
+
+실물 실행 전에 Debug, RelWithDebInfo, Release 세 구성을 모두 빌드한다. 2절의 빌드 스크립트를 구성별로 한 번씩 실행하거나, 수동 빌드 명령을 한 번 실행하면 된다.
 
 SSH 호스트 키를 확인한 Jetson 주소를 사용한다. 아래 명령은 WSL에서 실행하며, Windows OpenSSH와 WSL의 접속 설정은 별개다. 장치에는 임시 폴더만 만들고 패키지는 설치하지 않는다.
 
