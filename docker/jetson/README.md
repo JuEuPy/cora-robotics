@@ -20,18 +20,19 @@ sudo docker run --rm --network none cora-jetson-build:dev bash -ec '
 
 ## 2. 샘플 빌드 및 ELF 검사
 
-WSL 일반 사용자로 실행한다. 샘플의 CMake 설정은 이 검사에만 적용한다. 프로젝트 공용 Toolchain 파일은 2-7에서 별도로 구성한다.
+WSL 일반 사용자로 실행한다. Jetson용 CMake 프로젝트는 `jetson_aarch64.cmake`로 대상 OS, 아키텍처, C/C++ 컴파일러를 지정한다. 아래 명령은 기존 검사 캐시와 구분하여 `toolchain` 디렉터리에 빌드한다.
 
 ```bash
 out="$HOME/.cache/cora/build/cora-robotics"
 mkdir -p "$out/docker/jetson-aarch64"
 sudo docker run --rm --network none --user "$(id -u):$(id -g)" -e HOME=/tmp \
   -v "$PWD/docker/jetson/check:/workspace/check:ro" \
+  -v "$PWD/docker/jetson/jetson_aarch64.cmake:/workspace/jetson_aarch64.cmake:ro" \
   -v "$out:/out" cora-jetson-build:dev bash -ec '
     for mode in Debug RelWithDebInfo Release; do
-        dir=/out/docker/jetson-aarch64/check/$mode
+        dir=/out/docker/jetson-aarch64/toolchain/$mode
         cmake -S /workspace/check -B "$dir" -DCMAKE_BUILD_TYPE="$mode" \
-          -DCMAKE_SYSTEM_NAME=Linux -DCMAKE_SYSTEM_PROCESSOR=aarch64
+          --toolchain /workspace/jetson_aarch64.cmake
         cmake --build "$dir" --parallel 2
         for app in check_c check_cpp; do
             aarch64-linux-gnu-readelf -h "$dir/$app" | grep -E "Machine: +AArch64"
@@ -42,7 +43,7 @@ sudo docker run --rm --network none --user "$(id -u):$(id -g)" -e HOME=/tmp \
     "$CC" -dM -E -x c /dev/null | grep "^#define __aarch64__ 1$"
     "$CXX" -dM -E -x c++ /dev/null | grep "^#define __aarch64__ 1$"
     cppcheck -D__aarch64__=1 \
-      --project=/out/docker/jetson-aarch64/check/Debug/compile_commands.json \
+      --project=/out/docker/jetson-aarch64/toolchain/Debug/compile_commands.json \
       --enable=warning,performance,portability --error-exitcode=1
   '
 ```
@@ -59,7 +60,7 @@ SSH 호스트 키를 확인한 Jetson 주소를 사용한다. 아래 명령은 W
 read -r -p 'Jetson user@host: ' target
 (
     set -eo pipefail
-    cd "$HOME/.cache/cora/build/cora-robotics/docker/jetson-aarch64/check"
+    cd "$HOME/.cache/cora/build/cora-robotics/docker/jetson-aarch64/toolchain"
     tar -cf - {Debug,RelWithDebInfo,Release}/{check_c,check_cpp} |
         ssh -T -o StrictHostKeyChecking=yes "$target" '
             set -eu
