@@ -238,20 +238,17 @@ static bool WritePacketJson(FILE *logFile, const LogPacketInfo *packet)
         return false;
     }
 
-    if (fprintf(logFile, ",\"hasPktType\":%s,\"pktType\":", packet->hasPktType ? "true" : "false") < 0 ||
-        !WriteOptionalUint8(logFile, packet->hasPktType, packet->pktType))
+    if (fputs(",\"pktType\":", logFile) == EOF || !WriteOptionalUint8(logFile, packet->hasPktType, packet->pktType))
     {
         return false;
     }
 
-    if (fprintf(logFile, ",\"hasSeq\":%s,\"seq\":", packet->hasSeq ? "true" : "false") < 0 ||
-        !WriteOptionalUint8(logFile, packet->hasSeq, packet->seq))
+    if (fputs(",\"seq\":", logFile) == EOF || !WriteOptionalUint8(logFile, packet->hasSeq, packet->seq))
     {
         return false;
     }
 
-    if (fprintf(logFile, ",\"hasRefSeq\":%s,\"refSeq\":", packet->hasRefSeq ? "true" : "false") < 0 ||
-        !WriteOptionalUint8(logFile, packet->hasRefSeq, packet->refSeq))
+    if (fputs(",\"refSeq\":", logFile) == EOF || !WriteOptionalUint8(logFile, packet->hasRefSeq, packet->refSeq))
     {
         return false;
     }
