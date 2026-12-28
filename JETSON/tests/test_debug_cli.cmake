@@ -57,7 +57,7 @@ foreach(log_file IN LISTS log_files)
     list(APPEND records ${file_records})
 endforeach()
 list(LENGTH records record_count)
-if(NOT record_count EQUAL 4 OR error_output MATCHES "Log write")
+if(NOT record_count EQUAL 4 OR error_output MATCHES "Log write|Logger shutdown")
     message(FATAL_ERROR "Expected four saved logs\n${error_output}")
 endif()
 
@@ -98,12 +98,13 @@ execute_process(
     COMMAND "${CMAKE_COMMAND}" -E env "HOME=${test_home}" "${CLI_EXECUTABLE}"
     INPUT_FILE "${input_file}"
     OUTPUT_VARIABLE eof_output
+    ERROR_VARIABLE eof_error
     RESULT_VARIABLE eof_result
     TIMEOUT 5
 )
 
-if(NOT "${eof_result}" STREQUAL "0" OR NOT eof_output MATCHES "CLI closed\\.")
-    message(FATAL_ERROR "CLI did not exit cleanly on EOF\n${eof_output}")
+if(NOT "${eof_result}" STREQUAL "0" OR NOT eof_output MATCHES "CLI closed\\." OR eof_error MATCHES "Log write|Logger shutdown")
+    message(FATAL_ERROR "CLI did not exit cleanly on EOF\n${eof_output}\n${eof_error}")
 endif()
 
 file(GLOB log_files "${test_home}/log/jetson/*.jsonl")

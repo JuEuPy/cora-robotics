@@ -11,15 +11,22 @@
 int main(void)
 {
     /* Development device ID; replace with device configuration when available. */
-    if (!InitLogger(DEVICE_ID))
+    const bool isLoggerReady = InitLogger(DEVICE_ID);
+    if (!isLoggerReady)
     {
         fputs("Logger initialization failed\n", stderr);
     }
 
 #ifdef CORA_DEBUG_CLI_ENABLED
-    return RunDebugCli();
+    const int result = RunDebugCli();
 #else
     /* TODO: Start the normal Jetson application here. */
-    return 0;
+    const int result = 0;
 #endif
+
+    if (isLoggerReady && !DeinitLogger())
+    {
+        fputs("Logger shutdown reported errors\n", stderr);
+    }
+    return result;
 }

@@ -11,6 +11,7 @@
 #include <stddef.h>
 #include <stdio.h>
 #include <stdlib.h>
+#include <string.h>
 #include <sys/stat.h>
 #include <time.h>
 
@@ -22,8 +23,36 @@
 #define LOG_JETSON_DIR LOG_ROOT_DIR "/jetson"
 #define LOG_STM_DIR LOG_ROOT_DIR "/stm"
 
+#define LOG_QUEUE_CAPACITY 256U
+#define LOG_ID_SIZE_BYTES 64U
+#define LOG_FUNCTION_SIZE_BYTES 128U
+#define LOG_MESSAGE_SIZE_BYTES 512U
+
+typedef struct QueuedLogTag
+{
+    LogRecord record;
+    char deviceId[LOG_ID_SIZE_BYTES];
+    char module[LOG_ID_SIZE_BYTES];
+    char function[LOG_FUNCTION_SIZE_BYTES];
+    char message[LOG_MESSAGE_SIZE_BYTES];
+    char linkId[LOG_ID_SIZE_BYTES];
+} QueuedLog;
+
 static char jetsonLogDir[PATH_MAX] = {0};
-static pthread_mutex_t logFileMutex = PTHREAD_MUTEX_INITIALIZER;
+static QueuedLog logQueue[LOG_QUEUE_CAPACITY] = {0};
+static pthread_mutex_t logQueueMutex = PTHREAD_MUTEX_INITIALIZER;
+static pthread_cond_t logQueueCond = PTHREAD_COND_INITIALIZER;
+static pthread_t logWriterThread;
+static size_t queueReadIdx = 0;
+static size_t queueWriteIdx = 0;
+static size_t queueCount = 0;
+static uint64_t droppedLogCnt = 0;
+static uint64_t failedLogCnt = 0;
+static bool isAcceptingLogs = false;
+static bool isWriterReady = false;
+static bool isWriterFailed = false;
+
+static void *RunLogWriter(void *arg);
 
 static bool EnsureLogDirectory(const char *home, const char *directory)
 {
@@ -53,7 +82,7 @@ bool InitLogPort(void)
 {
     const char *home = getenv("HOME");
 
-    if (home == NULL || home[0] != '/')
+    if (isWriterReady || home == NULL || home[0] != '/')
     {
         return false;
     }
@@ -70,6 +99,46 @@ bool InitLogPort(void)
         return false;
     }
 
+    queueReadIdx = 0;
+    queueWriteIdx = 0;
+    queueCount = 0;
+    droppedLogCnt = 0;
+    failedLogCnt = 0;
+    isWriterFailed = false;
+    isAcceptingLogs = true;
+
+    if (pthread_create(&logWriterThread, NULL, RunLogWriter, NULL) != 0)
+    {
+        isAcceptingLogs = false;
+        return false;
+    }
+
+    isWriterReady = true;
+    return true;
+}
+
+bool DeinitLogPort(void)
+{
+    if (!isWriterReady || pthread_mutex_lock(&logQueueMutex) != 0)
+    {
+        return false;
+    }
+
+    isAcceptingLogs = false;
+    const int signalResult = pthread_cond_signal(&logQueueCond);
+    const int unlockResult = pthread_mutex_unlock(&logQueueMutex);
+    if (signalResult != 0 || unlockResult != 0 || pthread_join(logWriterThread, NULL) != 0)
+    {
+        return false;
+    }
+
+    isWriterReady = false;
+    if (droppedLogCnt != 0 || failedLogCnt != 0 || queueCount != 0 || isWriterFailed)
+    {
+        fprintf(stderr, "Logger shutdown: dropped=%" PRIu64 ", writeFailed=%" PRIu64 ", pending=%zu, workerFailed=%d\n", droppedLogCnt,
+            failedLogCnt, queueCount, (int)isWriterFailed);
+        return false;
+    }
     return true;
 }
 
@@ -159,26 +228,80 @@ static bool WritePacketJson(FILE *logFile, const LogPacketInfo *packet)
         return fputs("null", logFile) != EOF;
     }
 
-    return fputs("{\"linkId\":", logFile) != EOF && WriteJsonString(logFile, packet->linkId) &&
-           fprintf(logFile, ",\"direction\":%d,\"hasPktType\":%s,\"pktType\":", (int)packet->direction,
-               packet->hasPktType ? "true" : "false") >= 0 &&
-           WriteOptionalUint8(logFile, packet->hasPktType, packet->pktType) &&
-           fprintf(logFile, ",\"hasSeq\":%s,\"seq\":", packet->hasSeq ? "true" : "false") >= 0 &&
-           WriteOptionalUint8(logFile, packet->hasSeq, packet->seq) &&
-           fprintf(logFile, ",\"hasRefSeq\":%s,\"refSeq\":", packet->hasRefSeq ? "true" : "false") >= 0 &&
-           WriteOptionalUint8(logFile, packet->hasRefSeq, packet->refSeq) && fputs(",\"refPktType\":", logFile) != EOF &&
-           WriteOptionalUint8(logFile, packet->hasRefSeq, packet->refPktType) && fputc('}', logFile) != EOF;
+    if (fputs("{\"linkId\":", logFile) == EOF || !WriteJsonString(logFile, packet->linkId))
+    {
+        return false;
+    }
+
+    if (fprintf(logFile, ",\"direction\":%d", (int)packet->direction) < 0)
+    {
+        return false;
+    }
+
+    if (fprintf(logFile, ",\"hasPktType\":%s,\"pktType\":", packet->hasPktType ? "true" : "false") < 0 ||
+        !WriteOptionalUint8(logFile, packet->hasPktType, packet->pktType))
+    {
+        return false;
+    }
+
+    if (fprintf(logFile, ",\"hasSeq\":%s,\"seq\":", packet->hasSeq ? "true" : "false") < 0 ||
+        !WriteOptionalUint8(logFile, packet->hasSeq, packet->seq))
+    {
+        return false;
+    }
+
+    if (fprintf(logFile, ",\"hasRefSeq\":%s,\"refSeq\":", packet->hasRefSeq ? "true" : "false") < 0 ||
+        !WriteOptionalUint8(logFile, packet->hasRefSeq, packet->refSeq))
+    {
+        return false;
+    }
+
+    if (fputs(",\"refPktType\":", logFile) == EOF || !WriteOptionalUint8(logFile, packet->hasRefSeq, packet->refPktType))
+    {
+        return false;
+    }
+
+    return fputc('}', logFile) != EOF;
 }
 
 static bool WriteRecordJson(FILE *logFile, const LogRecord *record)
 {
-    return fprintf(logFile, "{\"logType\":%d,\"deviceId\":", (int)record->logType) >= 0 && WriteJsonString(logFile, record->deviceId) &&
-           fprintf(logFile, ",\"timeMs\":%" PRIu64 ",\"timeBase\":%d,\"module\":", record->timeMs, (int)record->timeBase) >= 0 &&
-           WriteJsonString(logFile, record->module) && fputs(",\"function\":", logFile) != EOF &&
-           WriteJsonString(logFile, record->function) &&
-           fprintf(logFile, ",\"lineNum\":%" PRIu32 ",\"callPhase\":%d,\"message\":", record->lineNum, (int)record->callPhase) >= 0 &&
-           WriteJsonString(logFile, record->message) && fputs(",\"packet\":", logFile) != EOF &&
-           WritePacketJson(logFile, &record->packet) && fputs("}\n", logFile) != EOF;
+    if (fprintf(logFile, "{\"logType\":%d,\"deviceId\":", (int)record->logType) < 0 || !WriteJsonString(logFile, record->deviceId))
+    {
+        return false;
+    }
+
+    if (fprintf(logFile, ",\"timeMs\":%" PRIu64 ",\"timeBase\":%d", record->timeMs, (int)record->timeBase) < 0)
+    {
+        return false;
+    }
+
+    if (fputs(",\"module\":", logFile) == EOF || !WriteJsonString(logFile, record->module))
+    {
+        return false;
+    }
+
+    if (fputs(",\"function\":", logFile) == EOF || !WriteJsonString(logFile, record->function))
+    {
+        return false;
+    }
+
+    if (fprintf(logFile, ",\"lineNum\":%" PRIu32 ",\"callPhase\":%d", record->lineNum, (int)record->callPhase) < 0)
+    {
+        return false;
+    }
+
+    if (fputs(",\"message\":", logFile) == EOF || !WriteJsonString(logFile, record->message))
+    {
+        return false;
+    }
+
+    if (fputs(",\"packet\":", logFile) == EOF || !WritePacketJson(logFile, &record->packet))
+    {
+        return false;
+    }
+
+    return fputs("}\n", logFile) != EOF;
 }
 
 static bool BuildLogFilePath(char *logPath, size_t pathSize, const LogRecord *record)
@@ -205,14 +328,8 @@ static bool BuildLogFilePath(char *logPath, size_t pathSize, const LogRecord *re
     return pathLen >= 0 && (size_t)pathLen < pathSize;
 }
 
-bool WriteLog(const LogRecord *record)
+static bool SaveLog(const LogRecord *record)
 {
-    if (record == NULL || jetsonLogDir[0] == '\0' || pthread_mutex_lock(&logFileMutex) != 0)
-    {
-        fputs("Log write unavailable\n", stderr);
-        return false;
-    }
-
     char logPath[PATH_MAX] = {0};
     bool isWritten = false;
 
@@ -229,15 +346,125 @@ bool WriteLog(const LogRecord *record)
         }
     }
 
-    if (pthread_mutex_unlock(&logFileMutex) != 0)
-    {
-        isWritten = false;
-    }
-
-    if (!isWritten)
-    {
-        fputs("Log write failed\n", stderr);
-    }
-
     return isWritten;
+}
+
+static bool CopyLogText(char *textBuf, size_t bufSize, const char *text, const char **textOut)
+{
+    if (text == NULL)
+    {
+        textBuf[0] = '\0';
+        *textOut = NULL;
+        return true;
+    }
+
+    const size_t textLen = strnlen(text, bufSize);
+    if (textLen == bufSize)
+    {
+        return false;
+    }
+
+    memcpy(textBuf, text, textLen + 1U);
+    *textOut = textBuf;
+    return true;
+}
+
+static bool CopyQueuedLog(QueuedLog *queuedLog, const LogRecord *record)
+{
+    queuedLog->record = *record;
+    return CopyLogText(queuedLog->deviceId, sizeof(queuedLog->deviceId), record->deviceId, &queuedLog->record.deviceId) &&
+           CopyLogText(queuedLog->module, sizeof(queuedLog->module), record->module, &queuedLog->record.module) &&
+           CopyLogText(queuedLog->function, sizeof(queuedLog->function), record->function, &queuedLog->record.function) &&
+           CopyLogText(queuedLog->message, sizeof(queuedLog->message), record->message, &queuedLog->record.message) &&
+           CopyLogText(queuedLog->linkId, sizeof(queuedLog->linkId), record->packet.linkId, &queuedLog->record.packet.linkId);
+}
+
+static void RebindQueuedLog(QueuedLog *queuedLog)
+{
+    /* After copying a slot, its pointers must reference the new object's buffers. */
+    queuedLog->record.deviceId = queuedLog->record.deviceId != NULL ? queuedLog->deviceId : NULL;
+    queuedLog->record.module = queuedLog->record.module != NULL ? queuedLog->module : NULL;
+    queuedLog->record.function = queuedLog->record.function != NULL ? queuedLog->function : NULL;
+    queuedLog->record.message = queuedLog->record.message != NULL ? queuedLog->message : NULL;
+    queuedLog->record.packet.linkId = queuedLog->record.packet.linkId != NULL ? queuedLog->linkId : NULL;
+}
+
+static bool ReadQueuedLog(QueuedLog *queuedLog)
+{
+    if (pthread_mutex_lock(&logQueueMutex) != 0)
+    {
+        isWriterFailed = true;
+        return false;
+    }
+
+    while (queueCount == 0 && isAcceptingLogs)
+    {
+        if (pthread_cond_wait(&logQueueCond, &logQueueMutex) != 0)
+        {
+            isAcceptingLogs = false;
+            isWriterFailed = true;
+            (void)pthread_mutex_unlock(&logQueueMutex);
+            return false;
+        }
+    }
+
+    if (queueCount == 0)
+    {
+        (void)pthread_mutex_unlock(&logQueueMutex);
+        return false;
+    }
+
+    *queuedLog = logQueue[queueReadIdx];
+    RebindQueuedLog(queuedLog);
+    queueReadIdx = (queueReadIdx + 1U) % LOG_QUEUE_CAPACITY;
+    queueCount--;
+
+    if (pthread_mutex_unlock(&logQueueMutex) != 0)
+    {
+        isWriterFailed = true;
+        return false;
+    }
+    return true;
+}
+
+static void *RunLogWriter(void *arg)
+{
+    (void)arg;
+    QueuedLog queuedLog = {0};
+
+    /* File operations run outside the queue mutex. */
+    while (ReadQueuedLog(&queuedLog))
+    {
+        if (!SaveLog(&queuedLog.record))
+        {
+            failedLogCnt++;
+        }
+    }
+    return NULL;
+}
+
+bool WriteLog(const LogRecord *record)
+{
+    if (record == NULL || pthread_mutex_lock(&logQueueMutex) != 0)
+    {
+        return false;
+    }
+
+    bool isAccepted = false;
+    if (isAcceptingLogs && queueCount < LOG_QUEUE_CAPACITY && CopyQueuedLog(&logQueue[queueWriteIdx], record))
+    {
+        /* Wake the consumer while holding the mutex, then publish the new slot. */
+        if (pthread_cond_signal(&logQueueCond) == 0)
+        {
+            queueWriteIdx = (queueWriteIdx + 1U) % LOG_QUEUE_CAPACITY;
+            queueCount++;
+            isAccepted = true;
+        }
+    }
+
+    if (!isAccepted)
+    {
+        droppedLogCnt++;
+    }
+    return pthread_mutex_unlock(&logQueueMutex) == 0 && isAccepted;
 }

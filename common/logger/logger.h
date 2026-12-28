@@ -11,8 +11,13 @@ extern "C"
 /* Initialize once before starting tasks or threads. deviceId is copied. */
 bool InitLogger(const char *deviceId);
 
+/* Stop all log-producing tasks before calling. Drain pending records.
+ * Return false if the platform reports rejected or unsaved records.
+ */
+bool DeinitLogger(void);
+
 /* Initialize successfully before calling these functions.
- * Strings must have a guaranteed immutable lifetime (UTF-8 for text output).
+ * Strings must remain valid and unchanged until the call returns (UTF-8).
  * packet may be NULL for a non-communication error.
  * A false hasSeq or hasRefSeq means its corresponding values are absent.
  */

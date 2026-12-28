@@ -25,6 +25,18 @@ bool InitLogger(const char *deviceId)
     return true;
 }
 
+bool DeinitLogger(void)
+{
+    if (loggerDeviceId[0] == '\0')
+    {
+        return false;
+    }
+
+    const bool isDrained = DeinitLogPort();
+    loggerDeviceId[0] = '\0';
+    return isDrained;
+}
+
 static bool IsValidLogPacket(const LogPacketInfo *packet)
 {
     return packet != NULL && packet->linkId != NULL && packet->linkId[0] != '\0' &&
