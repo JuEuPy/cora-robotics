@@ -20,6 +20,18 @@ sudo docker build --platform linux/amd64 \
 
 빌드 컨텍스트는 `docker/`다. `docker/.dockerignore`는 이미지에 필요한 파일만 허용한다. 샘플과 제품 소스는 빌드 이미지에 복사하지 않으므로 소스만 수정한 경우 아래 검사부터 다시 실행한다.
 
+### 빌드 스크립트 사용법
+
+WSL2에서 `cora-ubuntu-build:dev` 이미지를 준비한 뒤, 저장소 루트에서 원하는 구성의 명령 하나를 실행한다.
+
+```bash
+bash docker/ubuntu/build.sh                 # Release (기본값)
+bash docker/ubuntu/build.sh Debug
+bash docker/ubuntu/build.sh RelWithDebInfo
+```
+
+스크립트는 선택한 구성으로 관제 PC용 샘플을 빌드하고 `cjson`과 `qt_opencv` 테스트를 실행한다. 결과물은 `~/.cache/cora/build/cora-robotics/docker/ubuntu-x86_64/check/<구성>/`에 생성된다.
+
 ### 2. 이미지 검증
 
 호스트의 일반 사용자 UID와 GID로 빌드한다. 샘플은 읽기 전용으로 연결하고 `~/.cache/cora/build/cora-robotics/docker/ubuntu-x86_64/check/<구성>`에 결과를 남긴다. Qt는 offscreen 플러그인을 사용하므로 화면 연결이 필요 없다.
