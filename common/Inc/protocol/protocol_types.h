@@ -4,6 +4,30 @@
 #include <stdint.h>
 
 #define MAX_PROTOCOL_PAYLOAD_BYTES 32U
+#define PROTOCOL_FRAME_OVERHEAD_BYTES 7U
+#define MAX_PROTOCOL_FRAME_BYTES (PROTOCOL_FRAME_OVERHEAD_BYTES + MAX_PROTOCOL_PAYLOAD_BYTES)
+
+/* 프레임 검사를 통과한 원본 필드. 명령 실행 전 페이로드 검증은 별도로 수행한다. */
+typedef struct ReceivedFrameTag
+{
+    uint8_t type;
+    uint8_t seq;
+    uint8_t payloadLen;
+    uint8_t payload[MAX_PROTOCOL_PAYLOAD_BYTES];
+} ReceivedFrame;
+
+typedef struct FrameReceiverTag
+{
+    uint8_t bytes[MAX_PROTOCOL_FRAME_BYTES];
+    uint8_t used;
+    uint32_t lastByteMs;
+    uint16_t crcErrors;
+    uint32_t lengthErrors;
+    uint32_t typeErrors;
+    uint32_t timeouts;
+} FrameReceiver;
+
+typedef void (*FrameHandler)(const ReceivedFrame *frame, void *context);
 
 typedef enum
 {

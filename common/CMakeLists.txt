@@ -15,5 +15,6 @@ add_library(cora_protocol STATIC
     Src/protocol/little_endian.c
     Src/protocol/message_payload.c
     Src/protocol/payload_validation.c
+    Src/protocol/protocol_frame.c
 )
 target_include_directories(cora_protocol PUBLIC ${CMAKE_CURRENT_SOURCE_DIR}/Inc)
