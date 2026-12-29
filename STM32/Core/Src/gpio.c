@@ -49,48 +49,32 @@ void MX_GPIO_Init(void)
   __HAL_RCC_GPIOA_CLK_ENABLE();
   __HAL_RCC_GPIOB_CLK_ENABLE();
 
-  /*Configure GPIO pin Output Level */
+  /* Keep the driver disabled before switching any control pin to output. */
+  HAL_GPIO_WritePin(GPIOA, MOTOR_STBY_Pin|TOF_REAR_XSHUT_Pin, GPIO_PIN_RESET);
+  HAL_GPIO_WritePin(GPIOB, US_TRIG_Pin|MOTOR_L_IN1_Pin|MOTOR_L_IN2_Pin
+                          |MOTOR_R_IN1_Pin|MOTOR_R_IN2_Pin, GPIO_PIN_RESET);
   HAL_GPIO_WritePin(GPIOC, GPIO_PIN_13, GPIO_PIN_RESET);
 
-  /*Configure GPIO pin Output Level */
-  HAL_GPIO_WritePin(GPIOB, US_A_TRIG_Pin|MOTOR_L_DIR_Pin|TOF_RIGHT_XSHUT_Pin|MOTOR_R_DIR_Pin
-                          |TOF_LEFT_XSHUT_Pin, GPIO_PIN_RESET);
-
-  /*Configure GPIO pin Output Level */
-  HAL_GPIO_WritePin(GPIOA, US_B_TRIG_Pin|TOF_FRONT_XSHUT_Pin, GPIO_PIN_RESET);
-
-  /*Configure GPIO pin : PC13 */
-  GPIO_InitStruct.Pin = GPIO_PIN_13;
+  GPIO_InitStruct.Pin = MOTOR_STBY_Pin;
   GPIO_InitStruct.Mode = GPIO_MODE_OUTPUT_PP;
   GPIO_InitStruct.Pull = GPIO_NOPULL;
   GPIO_InitStruct.Speed = GPIO_SPEED_FREQ_LOW;
+  HAL_GPIO_Init(MOTOR_STBY_GPIO_Port, &GPIO_InitStruct);
+
+  GPIO_InitStruct.Pin = US_TRIG_Pin|MOTOR_L_IN1_Pin|MOTOR_L_IN2_Pin
+                        |MOTOR_R_IN1_Pin|MOTOR_R_IN2_Pin;
+  HAL_GPIO_Init(GPIOB, &GPIO_InitStruct);
+
+  GPIO_InitStruct.Pin = GPIO_PIN_13;
   HAL_GPIO_Init(GPIOC, &GPIO_InitStruct);
 
-  /*Configure GPIO pins : US_A_TRIG_Pin MOTOR_L_DIR_Pin MOTOR_R_DIR_Pin */
-  GPIO_InitStruct.Pin = US_A_TRIG_Pin|MOTOR_L_DIR_Pin|MOTOR_R_DIR_Pin;
-  GPIO_InitStruct.Mode = GPIO_MODE_OUTPUT_PP;
-  GPIO_InitStruct.Pull = GPIO_NOPULL;
-  GPIO_InitStruct.Speed = GPIO_SPEED_FREQ_LOW;
-  HAL_GPIO_Init(GPIOB, &GPIO_InitStruct);
-
-  /*Configure GPIO pins : TOF_RIGHT_XSHUT_Pin TOF_LEFT_XSHUT_Pin */
-  GPIO_InitStruct.Pin = TOF_RIGHT_XSHUT_Pin|TOF_LEFT_XSHUT_Pin;
+  GPIO_InitStruct.Pin = TOF_REAR_XSHUT_Pin;
   GPIO_InitStruct.Mode = GPIO_MODE_OUTPUT_OD;
-  GPIO_InitStruct.Pull = GPIO_NOPULL;
-  GPIO_InitStruct.Speed = GPIO_SPEED_FREQ_LOW;
-  HAL_GPIO_Init(GPIOB, &GPIO_InitStruct);
+  HAL_GPIO_Init(TOF_REAR_XSHUT_GPIO_Port, &GPIO_InitStruct);
 
-  /*Configure GPIO pin : US_A_ECHO_Pin */
-  GPIO_InitStruct.Pin = US_A_ECHO_Pin;
+  GPIO_InitStruct.Pin = US_ECHO_Pin;
   GPIO_InitStruct.Mode = GPIO_MODE_IT_RISING_FALLING;
-  GPIO_InitStruct.Pull = GPIO_NOPULL;
-  HAL_GPIO_Init(US_A_ECHO_GPIO_Port, &GPIO_InitStruct);
-
-  /*Configure GPIO pin : US_B_ECHO_Pin */
-  GPIO_InitStruct.Pin = US_B_ECHO_Pin;
-  GPIO_InitStruct.Mode = GPIO_MODE_IT_RISING_FALLING;
-  GPIO_InitStruct.Pull = GPIO_NOPULL;
-  HAL_GPIO_Init(US_B_ECHO_GPIO_Port, &GPIO_InitStruct);
+  HAL_GPIO_Init(US_ECHO_GPIO_Port, &GPIO_InitStruct);
 
   /*Configure GPIO pin : RESET_BTN_Pin */
   GPIO_InitStruct.Pin = RESET_BTN_Pin;
@@ -98,26 +82,9 @@ void MX_GPIO_Init(void)
   GPIO_InitStruct.Pull = GPIO_PULLUP;
   HAL_GPIO_Init(RESET_BTN_GPIO_Port, &GPIO_InitStruct);
 
-  /*Configure GPIO pin : US_B_TRIG_Pin */
-  GPIO_InitStruct.Pin = US_B_TRIG_Pin;
-  GPIO_InitStruct.Mode = GPIO_MODE_OUTPUT_PP;
-  GPIO_InitStruct.Pull = GPIO_NOPULL;
-  GPIO_InitStruct.Speed = GPIO_SPEED_FREQ_LOW;
-  HAL_GPIO_Init(US_B_TRIG_GPIO_Port, &GPIO_InitStruct);
-
-  /*Configure GPIO pin : TOF_FRONT_XSHUT_Pin */
-  GPIO_InitStruct.Pin = TOF_FRONT_XSHUT_Pin;
-  GPIO_InitStruct.Mode = GPIO_MODE_OUTPUT_OD;
-  GPIO_InitStruct.Pull = GPIO_NOPULL;
-  GPIO_InitStruct.Speed = GPIO_SPEED_FREQ_LOW;
-  HAL_GPIO_Init(TOF_FRONT_XSHUT_GPIO_Port, &GPIO_InitStruct);
-
   /* EXTI interrupt init*/
   HAL_NVIC_SetPriority(EXTI9_5_IRQn, 0, 0);
   HAL_NVIC_EnableIRQ(EXTI9_5_IRQn);
-
-  HAL_NVIC_SetPriority(EXTI15_10_IRQn, 0, 0);
-  HAL_NVIC_EnableIRQ(EXTI15_10_IRQn);
 
 }
 
