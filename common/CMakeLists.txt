@@ -9,3 +9,6 @@ target_include_directories(cora_logger PUBLIC
 )
 
 target_compile_features(cora_logger PUBLIC c_std_11)
+
+add_library(cora_protocol STATIC protocol/drive_command.c)
+target_include_directories(cora_protocol PUBLIC ${CMAKE_CURRENT_SOURCE_DIR})

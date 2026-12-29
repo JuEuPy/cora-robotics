@@ -29,7 +29,7 @@ target_sources(cora_jetson PRIVATE
 target_compile_definitions(cora_jetson PRIVATE
     $<$<CONFIG:Debug>:CORA_DEBUG_CLI_ENABLED=1>
 )
-target_link_libraries(cora_jetson PRIVATE cora_logger cora_jetson_logger_port)
+target_link_libraries(cora_jetson PRIVATE cora_logger cora_jetson_logger_port cora_protocol)
 
 add_executable(test_logger_port tests/test_logger_port.c)
 target_link_libraries(test_logger_port PRIVATE cora_jetson_logger_port)
@@ -37,7 +37,7 @@ target_link_libraries(test_logger_port PRIVATE cora_jetson_logger_port)
 add_executable(test_logger_async tests/test_logger_async.c)
 target_link_libraries(test_logger_async PRIVATE cora_logger cora_jetson_logger_port Threads::Threads)
 
-foreach(target cora_logger cora_jetson_logger_port cora_jetson test_logger_port test_logger_async)
+foreach(target cora_logger cora_protocol cora_jetson_logger_port cora_jetson test_logger_port test_logger_async)
     set_target_properties(${target} PROPERTIES
         C_STANDARD 11
         C_STANDARD_REQUIRED ON
@@ -48,6 +48,9 @@ endforeach()
 
 if(NOT CMAKE_CROSSCOMPILING)
     enable_testing()
+    add_executable(test_drive_command tests/test_drive_command.c)
+    target_link_libraries(test_drive_command PRIVATE cora_protocol)
+    add_test(NAME drive_command COMMAND test_drive_command)
     add_test(NAME logger_port COMMAND test_logger_port)
     add_test(NAME logger_async
         COMMAND ${CMAKE_COMMAND}
