@@ -15,7 +15,8 @@ bool EncodeDriveCommand(const DriveCommand *command, uint8_t *payload, size_t ca
 
 bool DecodeDriveCommand(const uint8_t *payload, size_t payloadLen, DriveCommand *command)
 {
-    if (payload == NULL || command == NULL || payloadLen < DRIVE_COMMAND_PAYLOAD_BYTES)
+    if (payload == NULL || command == NULL || payloadLen < DRIVE_COMMAND_PAYLOAD_BYTES ||
+        payloadLen > MAX_PROTOCOL_PAYLOAD_BYTES)
     {
         return false;
     }

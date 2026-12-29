@@ -26,6 +26,8 @@ typedef struct ModeScenarioTag
     unsigned droppedResponses;
     unsigned expectedTransmissions;
     bool expectTimeout;
+    bool wrapSequence;
+    bool mixReports;
 } ModeScenario;
 
 typedef enum
@@ -42,6 +44,19 @@ typedef enum
     MODE_EXCHANGE_ERROR
 } ModeResult;
 
+typedef struct TestPortTag
+{
+    int fd;
+    FrameReceiver receiver;
+    ReceivedFrame frame;
+    uint8_t chunk[32];
+    size_t next;
+    size_t length;
+    uint32_t readMs;
+    unsigned statusCount;
+    SystemStatus lastStatus;
+} TestPort;
+
 static bool ConfigurePort(int port)
 {
     struct termios settings;
@@ -56,7 +71,7 @@ static bool ConfigurePort(int port)
            tcsetattr(port, TCSANOW, &settings) == 0;
 }
 
-static bool SendMessage(int port, const ProtocolMessage *message, uint8_t seq)
+static bool SendMessage(TestPort *port, const ProtocolMessage *message, uint8_t seq)
 {
     uint8_t bytes[MAX_PROTOCOL_FRAME_BYTES];
     size_t length = 0;
@@ -67,7 +82,7 @@ static bool SendMessage(int port, const ProtocolMessage *message, uint8_t seq)
     size_t offset = 0;
     while (offset < length)
     {
-        ssize_t count = write(port, bytes + offset, length - offset);
+        ssize_t count = write(port->fd, bytes + offset, length - offset);
         if (count < 0 && errno == EINTR)
         {
             continue;
@@ -98,66 +113,73 @@ static bool ReadClockMs(uint32_t *nowMs)
     return true;
 }
 
-static ReceiveResult ReceiveMessage(int port, MessageType type, uint32_t timeoutMs, uint8_t *seq, ProtocolMessage *message)
+/* 링크가 소유하는 읽기 버퍼와 파서 상태는 메시지 반환 후에도 유지한다. */
+static ReceiveResult ReadMessage(TestPort *port, uint32_t startMs, uint32_t timeoutMs,
+                                 uint8_t *seq, ProtocolMessage *message)
 {
-    FrameReceiver receiver = {0};
-    ReceivedFrame received = {0};
-    struct pollfd descriptor = {.fd = port, .events = POLLIN};
-    /* 작은 버퍼로 읽어 두 방향 모두 여러 read에 걸쳐 프레임을 조립한다. */
-    uint8_t chunk[5];
+    struct pollfd descriptor = {.fd = port->fd, .events = POLLIN};
+    port->frame.type = 0;
+    while (port->frame.type == 0)
+    {
+        if (port->next == port->length)
+        {
+            uint32_t nowMs;
+            if (!ReadClockMs(&nowMs))
+            {
+                return RECEIVE_ERROR;
+            }
+            uint32_t elapsedMs = nowMs - startMs;
+            if (elapsedMs >= timeoutMs)
+            {
+                return RECEIVE_TIMEOUT;
+            }
+            int ready = poll(&descriptor, 1, (int)(timeoutMs - elapsedMs));
+            if (ready < 0 && errno == EINTR)
+            {
+                continue;
+            }
+            if (ready == 0)
+            {
+                return RECEIVE_TIMEOUT;
+            }
+            if (ready < 0 || !(descriptor.revents & POLLIN))
+            {
+                return RECEIVE_ERROR;
+            }
+            ssize_t count = read(port->fd, port->chunk, sizeof(port->chunk));
+            if (count < 0 && errno == EINTR)
+            {
+                continue;
+            }
+            if (count <= 0 || !ReadClockMs(&port->readMs))
+            {
+                return RECEIVE_ERROR;
+            }
+            port->next = 0;
+            port->length = (size_t)count;
+        }
+        if (!ReceiveFrameBytes(&port->receiver, &port->chunk[port->next++], 1, port->readMs, CaptureFrame, &port->frame))
+        {
+            return RECEIVE_ERROR;
+        }
+    }
+    *seq = port->frame.seq;
+    return DecodeMessagePayload(port->frame.type, port->frame.payload, port->frame.payloadLen, message)
+               ? RECEIVE_OK : RECEIVE_ERROR;
+}
+
+static ReceiveResult ReceiveMessage(TestPort *port, MessageType type, uint32_t timeoutMs, uint8_t *seq, ProtocolMessage *message)
+{
     uint32_t startMs;
     if (!ReadClockMs(&startMs))
     {
         return RECEIVE_ERROR;
     }
-    while (received.type == 0)
-    {
-        uint32_t nowMs;
-        if (!ReadClockMs(&nowMs))
-        {
-            return RECEIVE_ERROR;
-        }
-        uint32_t elapsedMs = nowMs - startMs;
-        if (elapsedMs >= timeoutMs)
-        {
-            return RECEIVE_TIMEOUT;
-        }
-        int ready = poll(&descriptor, 1, (int)(timeoutMs - elapsedMs));
-        if (ready < 0 && errno == EINTR)
-        {
-            continue;
-        }
-        if (ready == 0)
-        {
-            return RECEIVE_TIMEOUT;
-        }
-        if (ready < 0 || !(descriptor.revents & POLLIN))
-        {
-            return RECEIVE_ERROR;
-        }
-        ssize_t count = read(port, chunk, sizeof(chunk));
-        if (count < 0 && errno == EINTR)
-        {
-            continue;
-        }
-        if (count <= 0 || !ReadClockMs(&nowMs))
-        {
-            return RECEIVE_ERROR;
-        }
-        if (!ReceiveFrameBytes(&receiver, chunk, (size_t)count, nowMs, CaptureFrame, &received))
-        {
-            return RECEIVE_ERROR;
-        }
-    }
-    if (received.type != type || !DecodeMessagePayload(received.type, received.payload, received.payloadLen, message))
-    {
-        return RECEIVE_ERROR;
-    }
-    *seq = received.seq;
-    return RECEIVE_OK;
+    ReceiveResult result = ReadMessage(port, startMs, timeoutMs, seq, message);
+    return result == RECEIVE_OK && message->type != type ? RECEIVE_ERROR : result;
 }
 
-static bool RunMockStm32(int port)
+static bool RunMockStm32(TestPort *port)
 {
     ProtocolMessage command;
     uint8_t seq;
@@ -180,7 +202,7 @@ static bool RunMockStm32(int port)
     return SendMessage(port, &status, STATUS_SEQ);
 }
 
-static bool RunJetson(int port)
+static bool RunJetson(TestPort *port)
 {
     const ProtocolMessage command = {.type = MESSAGE_DRIVE_COMMAND, .fields.driveCommand = {200, -100}};
     ProtocolMessage status;
@@ -197,27 +219,48 @@ static bool RunJetson(int port)
            drive->xMm == 1500 && drive->yMm == -20 && drive->headingMrad == 157;
 }
 
-static bool RunModeMock(int port, const ModeScenario *scenario)
+static bool RunModeMock(TestPort *port, const ModeScenario *scenario)
 {
     ProtocolMessage cached = {.type = MESSAGE_COMMAND_RESPONSE};
     bool hasResponse = false;
     /* 비상정지는 실행 중에, 시작 명령은 대기 중에 시험한다. */
-    bool isRunning = scenario->request == MODE_REQUEST_ESTOP;
+    bool isRunning = scenario->request == MODE_REQUEST_ESTOP && !scenario->wrapSequence;
     bool isEStopActive = false;
     unsigned executions = 0;
-    for (unsigned received = 1; received <= scenario->expectedTransmissions; ++received)
+    unsigned stopExecutions = 0;
+    uint8_t cachedRequest = 0;
+    for (unsigned received = scenario->wrapSequence ? 0U : 1U; received <= scenario->expectedTransmissions; ++received)
     {
         ProtocolMessage command;
         uint8_t seq;
+        if (scenario->wrapSequence && received == 1)
+        {
+            for (unsigned i = 1; i <= UINT8_MAX; ++i)
+            {
+                if (ReceiveMessage(port, MESSAGE_HEARTBEAT, IO_TIMEOUT_MS, &seq, &command) != RECEIVE_OK ||
+                    seq != (uint8_t)(COMMAND_SEQ + i))
+                {
+                    return false;
+                }
+            }
+        }
+        uint8_t request = received == 0 ? MODE_REQUEST_START : scenario->request;
         if (ReceiveMessage(port, MESSAGE_MODE_COMMAND, IO_TIMEOUT_MS, &seq, &command) != RECEIVE_OK ||
-            seq != COMMAND_SEQ || command.fields.modeCommand.request != scenario->request)
+            seq != COMMAND_SEQ || command.fields.modeCommand.request != request)
         {
             return false;
         }
         CommandResponse *response = &cached.fields.commandResponse;
-        if (!hasResponse || response->commandSeq != seq)
+        /* 실행 중의 유효한 비상정지는 이전 시작 명령의 응답으로 대체할 수 없다. */
+        bool mustStop = request == MODE_REQUEST_ESTOP && (!isEStopActive || cachedRequest != request);
+        if (!hasResponse || response->commandSeq != seq || mustStop)
         {
             ++executions;
+            cachedRequest = request;
+            if (request == MODE_REQUEST_ESTOP)
+            {
+                ++stopExecutions;
+            }
             response->commandSeq = seq;
             response->commandType = (uint8_t)command.type;
             isEStopActive = command.fields.modeCommand.request == MODE_REQUEST_ESTOP;
@@ -226,11 +269,21 @@ static bool RunModeMock(int port, const ModeScenario *scenario)
             hasResponse = true;
         }
         printf("STM32 RX 0x11 request=%u SEQ=%u received=%u executions=%u\n",
-               (unsigned)scenario->request, (unsigned)seq, received, executions);
-        if (received <= scenario->droppedResponses)
+               (unsigned)request, (unsigned)seq, received, executions);
+        if (received != 0 && received <= scenario->droppedResponses)
         {
             puts("STM32 dropped 0x9F");
             continue;
+        }
+        if (scenario->mixReports)
+        {
+            ProtocolMessage status = {.type = MESSAGE_SYSTEM_STATUS, .fields.systemStatus.mode = 1};
+            ProtocolMessage stale = cached;
+            stale.fields.commandResponse.commandSeq = (uint8_t)(seq - 1U);
+            if (!SendMessage(port, &status, STATUS_SEQ - 1U) || !SendMessage(port, &stale, STATUS_SEQ))
+            {
+                return false;
+            }
         }
         if (!SendMessage(port, &cached, STATUS_SEQ + 1U))
         {
@@ -240,7 +293,7 @@ static bool RunModeMock(int port, const ModeScenario *scenario)
     if (scenario->expectTimeout || isEStopActive)
     {
         /* 마지막 응답 대기 이후까지 PTY를 열어 두고 초과 송신도 검사한다. */
-        struct pollfd descriptor = {.fd = port, .events = POLLIN};
+        struct pollfd descriptor = {.fd = port->fd, .events = POLLIN};
         int ready;
         do
         {
@@ -252,10 +305,38 @@ static bool RunModeMock(int port, const ModeScenario *scenario)
             return false;
         }
     }
-    return executions == 1 && (scenario->request == MODE_REQUEST_ESTOP ? isEStopActive && !isRunning : isRunning);
+    return executions == (scenario->wrapSequence ? 2U : 1U) &&
+           (scenario->request == MODE_REQUEST_ESTOP ? stopExecutions == 1 && isEStopActive && !isRunning : isRunning);
 }
 
-static ModeResult SendModeCommand(int port, uint8_t request, unsigned *transmissions)
+static ReceiveResult WaitForModeResponse(TestPort *port, ProtocolMessage *reply, uint8_t *seq)
+{
+    uint32_t startMs;
+    if (!ReadClockMs(&startMs))
+    {
+        return RECEIVE_ERROR;
+    }
+    for (;;)
+    {
+        ReceiveResult result = ReadMessage(port, startMs, RESPONSE_TIMEOUT_MS, seq, reply);
+        if (result != RECEIVE_OK)
+        {
+            return result;
+        }
+        if (reply->type == MESSAGE_SYSTEM_STATUS)
+        {
+            port->lastStatus = reply->fields.systemStatus;
+            ++port->statusCount;
+        }
+        if (reply->type == MESSAGE_COMMAND_RESPONSE && reply->fields.commandResponse.commandType == MESSAGE_MODE_COMMAND &&
+            reply->fields.commandResponse.commandSeq == COMMAND_SEQ)
+        {
+            return RECEIVE_OK;
+        }
+    }
+}
+
+static ModeResult SendModeCommand(TestPort *port, uint8_t request, unsigned *transmissions)
 {
     const ProtocolMessage command = {.type = MESSAGE_MODE_COMMAND, .fields.modeCommand.request = request};
     while (request == MODE_REQUEST_ESTOP || *transmissions <= MAX_RETRIES)
@@ -267,7 +348,7 @@ static ModeResult SendModeCommand(int port, uint8_t request, unsigned *transmiss
         ++*transmissions;
         ProtocolMessage reply;
         uint8_t seq;
-        ReceiveResult result = ReceiveMessage(port, MESSAGE_COMMAND_RESPONSE, RESPONSE_TIMEOUT_MS, &seq, &reply);
+        ReceiveResult result = WaitForModeResponse(port, &reply, &seq);
         if (result == RECEIVE_TIMEOUT)
         {
             printf("Jetson 0x11 SEQ=%u response timeout (%u ms)\n", COMMAND_SEQ, (unsigned)RESPONSE_TIMEOUT_MS);
@@ -290,9 +371,25 @@ static ModeResult SendModeCommand(int port, uint8_t request, unsigned *transmiss
     return MODE_COMM_TIMEOUT;
 }
 
-static bool RunModeJetson(int port, const ModeScenario *scenario)
+static bool RunModeJetson(TestPort *port, const ModeScenario *scenario)
 {
     unsigned transmissions = 0;
+    if (scenario->wrapSequence)
+    {
+        if (SendModeCommand(port, MODE_REQUEST_START, &transmissions) != MODE_ACKNOWLEDGED || transmissions != 1)
+        {
+            return false;
+        }
+        const ProtocolMessage heartbeat = {.type = MESSAGE_HEARTBEAT};
+        for (unsigned i = 1; i <= UINT8_MAX; ++i)
+        {
+            if (!SendMessage(port, &heartbeat, (uint8_t)(COMMAND_SEQ + i)))
+            {
+                return false;
+            }
+        }
+        transmissions = 0;
+    }
     ModeResult result = SendModeCommand(port, scenario->request, &transmissions);
     if (scenario->expectTimeout)
     {
@@ -303,22 +400,55 @@ static bool RunModeJetson(int port, const ModeScenario *scenario)
         printf("Jetson communication timeout: transmissions=%u retries=%u\n", transmissions, transmissions - 1U);
         return true;
     }
-    return result == MODE_ACKNOWLEDGED && transmissions == scenario->expectedTransmissions;
+    return result == MODE_ACKNOWLEDGED && transmissions == scenario->expectedTransmissions &&
+           (!scenario->mixReports || (port->statusCount == 1 && port->lastStatus.mode == 1));
+}
+
+/* 두 프레임을 한 번에 기록하고 첫 번째 메시지를 반환한 뒤에도 뒤의 바이트가 남는지 확인한다. */
+static bool CheckConsecutiveReads(int master, int slave)
+{
+    const ProtocolMessage status = {.type = MESSAGE_SYSTEM_STATUS, .fields.systemStatus.mode = 3};
+    const ProtocolMessage ack = {.type = MESSAGE_COMMAND_RESPONSE, .fields.commandResponse = {7, MESSAGE_MODE_COMMAND, 0}};
+    uint8_t bytes[2 * MAX_PROTOCOL_FRAME_BYTES];
+    size_t first = 0;
+    size_t second = 0;
+    if (!EncodeProtocolFrame(&status, 41, bytes, sizeof(bytes), &first) ||
+        !EncodeProtocolFrame(&ack, 42, bytes + first, sizeof(bytes) - first, &second) ||
+        write(slave, bytes, first + second) != (ssize_t)(first + second))
+    {
+        return false;
+    }
+    TestPort port = {.fd = master};
+    uint8_t seq;
+    ProtocolMessage message;
+    return ReceiveMessage(&port, MESSAGE_SYSTEM_STATUS, IO_TIMEOUT_MS, &seq, &message) == RECEIVE_OK &&
+           seq == 41 && message.fields.systemStatus.mode == 3 &&
+           ReceiveMessage(&port, MESSAGE_COMMAND_RESPONSE, IO_TIMEOUT_MS, &seq, &message) == RECEIVE_OK &&
+           seq == 42 && message.fields.commandResponse.commandSeq == 7;
 }
 
 int main(int argc, char **argv)
 {
     ModeScenario scenario = {.request = MODE_REQUEST_START, .droppedResponses = 1, .expectedTransmissions = 2};
-    bool testMode = argc == 2;
+    bool consecutive = argc == 2 && strcmp(argv[1], "consecutive") == 0;
+    bool testMode = argc == 2 && !consecutive;
     if (testMode && strcmp(argv[1], "estop-retry") == 0)
     {
-        scenario = (ModeScenario){MODE_REQUEST_ESTOP, 4, 5, false};
+        scenario = (ModeScenario){.request = MODE_REQUEST_ESTOP, .droppedResponses = 4, .expectedTransmissions = 5};
+    }
+    else if (testMode && strcmp(argv[1], "estop-wrap") == 0)
+    {
+        scenario = (ModeScenario){.request = MODE_REQUEST_ESTOP, .droppedResponses = 1, .expectedTransmissions = 2, .wrapSequence = true};
+    }
+    else if (testMode && strcmp(argv[1], "status-before-ack") == 0)
+    {
+        scenario = (ModeScenario){.request = MODE_REQUEST_ESTOP, .expectedTransmissions = 1, .mixReports = true};
     }
     else if (testMode && strcmp(argv[1], "mode-timeout") == 0)
     {
-        scenario = (ModeScenario){MODE_REQUEST_START, 4, 4, true};
+        scenario = (ModeScenario){.request = MODE_REQUEST_START, .droppedResponses = 4, .expectedTransmissions = 4, .expectTimeout = true};
     }
-    else if (argc != 1 && !(testMode && strcmp(argv[1], "mode-retry") == 0))
+    else if (argc != 1 && !consecutive && !(testMode && strcmp(argv[1], "mode-retry") == 0))
     {
         return EXIT_FAILURE;
     }
@@ -329,6 +459,13 @@ int main(int argc, char **argv)
         perror("PTY setup");
         return EXIT_FAILURE;
     }
+    if (consecutive)
+    {
+        bool success = CheckConsecutiveReads(master, slave);
+        close(master);
+        close(slave);
+        return success ? EXIT_SUCCESS : EXIT_FAILURE;
+    }
     pid_t child = fork();
     if (child < 0)
     {
@@ -338,7 +475,8 @@ int main(int argc, char **argv)
     if (child == 0)
     {
         close(master);
-        bool success = testMode ? RunModeMock(slave, &scenario) : RunMockStm32(slave);
+        TestPort port = {.fd = slave};
+        bool success = testMode ? RunModeMock(&port, &scenario) : RunMockStm32(&port);
         if (!success)
         {
             fputs("Mock STM32 exchange failed\n", stderr);
@@ -349,7 +487,8 @@ int main(int argc, char **argv)
     }
 
     close(slave);
-    bool success = testMode ? RunModeJetson(master, &scenario) : RunJetson(master);
+    TestPort port = {.fd = master};
+    bool success = testMode ? RunModeJetson(&port, &scenario) : RunJetson(&port);
     if (!success)
     {
         fputs("Jetson exchange failed\n", stderr);
