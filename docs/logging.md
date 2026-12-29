@@ -26,11 +26,12 @@
 ```text
 common/
 ├── CMakeLists.txt
-└── logger/
-    ├── logger_types.h    공통 자료형
-    ├── logger.h          공개 호출 인터페이스
-    ├── logger.c          공통 로그 생성 및 검증
-    └── logger_port.h     플랫폼 구현 인터페이스
+├── Inc/logger/
+│   ├── logger_types.h    공통 자료형
+│   ├── logger.h          공개 호출 인터페이스
+│   └── logger_port.h     플랫폼 구현 인터페이스
+└── Src/logger/
+    └── logger.c          공통 로그 생성 및 검증
 
 JETSON/
 ├── main.c                초기화 및 정상 종료
@@ -67,7 +68,7 @@ flowchart TD
 
 ## 3. 공통 로그 레코드
 
-내부 자료형은 [logger_types.h](../common/logger/logger/logger_types.h)를 기준으로 한다. C 구조체의 메모리를 그대로 파일 또는 통신 채널에 출력하지 않고 필드별로 직렬화한다.
+내부 자료형은 [logger_types.h](../common/Inc/logger/logger_types.h)를 기준으로 한다. C 구조체의 메모리를 그대로 파일 또는 통신 채널에 출력하지 않고 필드별로 직렬화한다.
 
 | 필드 | C 자료형 | JSON 자료형 | 의미 |
 | --- | --- | --- | --- |
@@ -170,7 +171,7 @@ TYPE의 숫자 표현 범위와 공식 프로토콜에서 유효한 메시지 �
 
 ## 5. 호출 인터페이스
 
-외부 모듈은 [logger.h](../common/logger/logger/logger.h)를 포함한다. 각 소스의 상단에서 `LOG_MODULE`을 한 번 정의한다.
+외부 모듈은 [logger.h](../common/Inc/logger/logger.h)를 포함한다. 각 소스의 상단에서 `LOG_MODULE`을 한 번 정의한다.
 
 ```c
 #include "logger/logger.h"

@@ -1,5 +1,5 @@
-#include "logger.h"
-#include "logger_port.h"
+#include "logger/logger.h"
+#include "logger/logger_port.h"
 
 #include <stddef.h>
 #include <string.h>

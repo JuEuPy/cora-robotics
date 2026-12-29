@@ -14,7 +14,7 @@ add_library(cora_jetson_logger_port STATIC
 
 target_include_directories(cora_jetson_logger_port PUBLIC
     ${CMAKE_CURRENT_SOURCE_DIR}/Inc
-    ${CMAKE_CURRENT_SOURCE_DIR}/../common
+    ${CMAKE_CURRENT_SOURCE_DIR}/../common/Inc
 )
 
 target_compile_features(cora_jetson_logger_port PUBLIC c_std_11)
@@ -48,6 +48,12 @@ endforeach()
 
 if(NOT CMAKE_CROSSCOMPILING)
     enable_testing()
+    add_executable(test_message_payload tests/test_message_payload.c)
+    target_link_libraries(test_message_payload PRIVATE cora_protocol)
+    add_test(NAME message_payload COMMAND test_message_payload)
+    add_executable(test_payload_validation tests/test_payload_validation.c)
+    target_link_libraries(test_payload_validation PRIVATE cora_protocol)
+    add_test(NAME payload_validation COMMAND test_payload_validation)
     add_executable(test_drive_command tests/test_drive_command.c)
     target_link_libraries(test_drive_command PRIVATE cora_protocol)
     add_test(NAME drive_command COMMAND test_drive_command)

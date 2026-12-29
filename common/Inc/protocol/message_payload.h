@@ -1,0 +1,158 @@
+#ifndef CORA_MESSAGE_PAYLOAD_H
+#define CORA_MESSAGE_PAYLOAD_H
+
+#include "protocol/drive_command.h"
+#include "protocol/payload_validation.h"
+
+typedef enum
+{
+    MESSAGE_MODE_COMMAND = 0x11,
+    MESSAGE_HEARTBEAT = 0x12,
+    MESSAGE_REPORT_REQUEST = 0x13,
+    MESSAGE_DRIVE_COMMAND = 0x21,
+    MESSAGE_ARM_COMMAND = 0x31,
+    MESSAGE_GRIPPER_COMMAND = 0x32,
+    MESSAGE_CARGO_COMMAND = 0x41,
+    MESSAGE_SYSTEM_STATUS = 0x91,
+    MESSAGE_DEVICE_INFO = 0x93,
+    MESSAGE_COMMAND_RESPONSE = 0x9F,
+    MESSAGE_DRIVE_STATUS = 0xA1,
+    MESSAGE_ARM_STATUS = 0xB1,
+    MESSAGE_GRIPPER_STATUS = 0xB2,
+    MESSAGE_CARGO_STATUS = 0xC1,
+    MESSAGE_CARGO_FILL = 0xC2,
+    MESSAGE_DISTANCE_REPORT = 0xD1
+} MessageType;
+
+typedef struct ModeCommandTag
+{
+    uint8_t request;
+} ModeCommand;
+
+typedef struct ReportRequestTag
+{
+    uint8_t count;
+    uint8_t types[32];
+} ReportRequest;
+
+typedef struct ArmCommandTag
+{
+    uint16_t speedDegps;
+    uint8_t count;
+    int16_t anglesDeciDeg[14];
+} ArmCommand;
+
+typedef struct GripperCommandTag
+{
+    uint16_t speedPercentPerSec;
+    uint8_t count;
+    uint8_t openingsPercent[29];
+} GripperCommand;
+
+typedef struct CargoCommandTag
+{
+    uint16_t speedPercentPerSec;
+    uint8_t count;
+    uint8_t tiltsPercent[29];
+} CargoCommand;
+
+typedef struct SystemStatusTag
+{
+    uint8_t mode;
+    uint16_t errorBits;
+    uint32_t uptimeMs;
+    uint16_t crcErrors;
+    uint16_t skippedSeq;
+    uint16_t batteryMv;
+} SystemStatus;
+
+typedef struct DeviceInfoTag
+{
+    uint8_t protocolMajor;
+    uint8_t protocolMinor;
+    uint8_t firmwareMajor;
+    uint8_t firmwareMinor;
+    uint8_t firmwarePatch;
+    uint8_t deviceVersion;
+} DeviceInfo;
+
+typedef struct CommandResponseTag
+{
+    uint8_t commandSeq;
+    uint8_t commandType;
+    uint8_t result;
+} CommandResponse;
+
+typedef struct DriveStatusTag
+{
+    int16_t speedMmps;
+    int16_t angularVelMradps;
+    int32_t xMm;
+    int32_t yMm;
+    int16_t headingMrad;
+} DriveStatus;
+
+typedef struct ArmStatusTag
+{
+    uint8_t commandSeq;
+    uint8_t count;
+    uint8_t state;
+    int16_t anglesDeciDeg[14];
+} ArmStatus;
+
+typedef struct GripperStatusTag
+{
+    uint8_t commandSeq;
+    uint8_t count;
+    uint8_t state;
+    uint8_t openingsPercent[29];
+} GripperStatus;
+
+typedef struct CargoStatusTag
+{
+    uint8_t commandSeq;
+    uint8_t count;
+    uint8_t state;
+    uint8_t tiltsPercent[29];
+} CargoStatus;
+
+typedef struct CargoFillTag
+{
+    uint8_t count;
+    uint8_t fillsPercent[31];
+} CargoFill;
+
+typedef struct DistanceReportTag
+{
+    uint8_t count;
+    uint16_t distancesMm[15];
+} DistanceReport;
+
+typedef struct ProtocolMessageTag
+{
+    MessageType type;
+    union
+    {
+        ModeCommand modeCommand;
+        ReportRequest reportRequest;
+        DriveCommand driveCommand;
+        ArmCommand armCommand;
+        GripperCommand gripperCommand;
+        CargoCommand cargoCommand;
+        SystemStatus systemStatus;
+        DeviceInfo deviceInfo;
+        CommandResponse commandResponse;
+        DriveStatus driveStatus;
+        ArmStatus armStatus;
+        GripperStatus gripperStatus;
+        CargoStatus cargoStatus;
+        CargoFill cargoFill;
+        DistanceReport distanceReport;
+    } fields;
+} ProtocolMessage;
+
+/* On failure outputs remain unchanged. NULL payload is valid for zero bytes. */
+bool EncodeMessagePayload(const ProtocolMessage *message, uint8_t *payload, size_t capacity, size_t *written);
+bool DecodeMessagePayload(uint8_t type, const uint8_t *payload, size_t length, ProtocolMessage *message);
+
+#endif
