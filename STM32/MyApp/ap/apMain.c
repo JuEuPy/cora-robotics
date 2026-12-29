@@ -1,9 +1,10 @@
 #include "apMain.h"
-
+#include "njwTest.h"
 #include <stdint.h>
 
 
-void apInit(void) {
+void apInit(void) 
+{
 }
 
 void apMain(void) {
@@ -11,9 +12,10 @@ void apMain(void) {
   uint32_t tick_1000 = 0;
   uint32_t tick_100 = 0;
   uint32_t tick_2000 = 0;
-  // bt_sendHeader();
   while (1) 
   {
+    // 예시
+    TestLed();
     // current_tick = HAL_GetTick();
 
     // if (current_tick - tick_100 >= 100) 
