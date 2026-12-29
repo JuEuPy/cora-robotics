@@ -1,5 +1,12 @@
 # 문서
 
+## STM32 펌웨어 개발
+
+- [ST-LINK를 이용한 디버그 방법](stm32_stlink_debug.md) — VS Code에서 빌드, 업로드, 중단점 디버깅을 수행하는 기본 절차입니다.
+- [레거시 · USB DFU로 펌웨어 업로드](stm32_usb_dfu_legacy.md) — ST-LINK 없이 `upload.bat`으로 펌웨어를 기록하는 기존 절차입니다.
+
+## 통신 및 하드웨어
+
 Jetson ↔ STM32 인터페이스 문서입니다. 목표는 **Jetson·STM·부품이 바뀌어도 상대쪽 프로그램을 고치지 않는 것**입니다.
 
 | 파일 | 내용 |
