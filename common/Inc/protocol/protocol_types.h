@@ -32,6 +32,14 @@ typedef enum
     PAYLOAD_MISSING_BUFFER
 } PayloadValidation;
 
+typedef struct PayloadLayoutTag
+{
+    uint8_t type;
+    uint8_t prefixBytes;
+    uint8_t itemBytes;
+    uint8_t countOffset;
+} PayloadLayout;
+
 typedef struct ModeCommandTag
 {
     uint8_t request;

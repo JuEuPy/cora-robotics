@@ -1,5 +1,7 @@
 #include "protocol/message_payload.h"
+#include "protocol/drive_command.h"
 #include "protocol/little_endian.h"
+#include "protocol/payload_validation.h"
 
 #include <string.h>
 
