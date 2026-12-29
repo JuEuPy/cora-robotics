@@ -23,6 +23,15 @@ typedef enum
     MESSAGE_DISTANCE_REPORT = 0xD1
 } MessageType;
 
+typedef enum
+{
+    PAYLOAD_VALID,
+    PAYLOAD_UNKNOWN_TYPE,
+    PAYLOAD_INVALID_LENGTH,
+    PAYLOAD_INVALID_VALUE,
+    PAYLOAD_MISSING_BUFFER
+} PayloadValidation;
+
 typedef struct ModeCommandTag
 {
     uint8_t request;
