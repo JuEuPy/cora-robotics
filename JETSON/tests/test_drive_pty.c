@@ -17,6 +17,16 @@
 #define IO_TIMEOUT_MS 1000
 #define RESPONSE_TIMEOUT_MS 50
 #define MAX_RETRIES 3U
+#define MODE_REQUEST_ESTOP 1U
+#define MODE_REQUEST_START 4U
+
+typedef struct ModeScenarioTag
+{
+    uint8_t request;
+    unsigned droppedResponses;
+    unsigned expectedTransmissions;
+    bool expectTimeout;
+} ModeScenario;
 
 typedef enum
 {
@@ -24,6 +34,13 @@ typedef enum
     RECEIVE_TIMEOUT,
     RECEIVE_ERROR
 } ReceiveResult;
+
+typedef enum
+{
+    MODE_ACKNOWLEDGED,
+    MODE_COMM_TIMEOUT,
+    MODE_EXCHANGE_ERROR
+} ModeResult;
 
 static bool ConfigurePort(int port)
 {
@@ -180,18 +197,20 @@ static bool RunJetson(int port)
            drive->xMm == 1500 && drive->yMm == -20 && drive->headingMrad == 157;
 }
 
-static bool RunModeMock(int port)
+static bool RunModeMock(int port, const ModeScenario *scenario)
 {
     ProtocolMessage cached = {.type = MESSAGE_COMMAND_RESPONSE};
     bool hasResponse = false;
-    bool running = false; /* 모의 장치의 초기 상태는 대기. */
+    /* 비상정지는 실행 중에, 시작 명령은 대기 중에 시험한다. */
+    bool isRunning = scenario->request == MODE_REQUEST_ESTOP;
+    bool isEStopActive = false;
     unsigned executions = 0;
-    for (unsigned received = 1; received <= 2; ++received)
+    for (unsigned received = 1; received <= scenario->expectedTransmissions; ++received)
     {
         ProtocolMessage command;
         uint8_t seq;
         if (ReceiveMessage(port, MESSAGE_MODE_COMMAND, IO_TIMEOUT_MS, &seq, &command) != RECEIVE_OK ||
-            command.fields.modeCommand.request != 4)
+            seq != COMMAND_SEQ || command.fields.modeCommand.request != scenario->request)
         {
             return false;
         }
@@ -201,14 +220,16 @@ static bool RunModeMock(int port)
             ++executions;
             response->commandSeq = seq;
             response->commandType = (uint8_t)command.type;
-            response->result = running ? 6U : 0U;
-            running = true;
+            isEStopActive = command.fields.modeCommand.request == MODE_REQUEST_ESTOP;
+            response->result = (!isEStopActive && isRunning) ? 6U : 0U;
+            isRunning = !isEStopActive;
             hasResponse = true;
         }
-        printf("STM32 RX 0x11 SEQ=%u received=%u executions=%u\n", (unsigned)seq, received, executions);
-        if (received == 1)
+        printf("STM32 RX 0x11 request=%u SEQ=%u received=%u executions=%u\n",
+               (unsigned)scenario->request, (unsigned)seq, received, executions);
+        if (received <= scenario->droppedResponses)
         {
-            puts("STM32 dropped first 0x9F after caching result");
+            puts("STM32 dropped 0x9F");
             continue;
         }
         if (!SendMessage(port, &cached, STATUS_SEQ + 1U))
@@ -216,18 +237,34 @@ static bool RunModeMock(int port)
             return false;
         }
     }
-    return executions == 1 && running;
+    if (scenario->expectTimeout || isEStopActive)
+    {
+        /* 마지막 응답 대기 이후까지 PTY를 열어 두고 초과 송신도 검사한다. */
+        struct pollfd descriptor = {.fd = port, .events = POLLIN};
+        int ready;
+        do
+        {
+            ready = poll(&descriptor, 1, 2 * RESPONSE_TIMEOUT_MS);
+        } while (ready < 0 && errno == EINTR);
+        if (ready != 0)
+        {
+            fputs("Unexpected PTY activity after final mode command\n", stderr);
+            return false;
+        }
+    }
+    return executions == 1 && (scenario->request == MODE_REQUEST_ESTOP ? isEStopActive && !isRunning : isRunning);
 }
 
-static bool RunModeJetson(int port)
+static ModeResult SendModeCommand(int port, uint8_t request, unsigned *transmissions)
 {
-    const ProtocolMessage command = {.type = MESSAGE_MODE_COMMAND, .fields.modeCommand.request = 4};
-    for (unsigned attempt = 0; attempt <= MAX_RETRIES; ++attempt)
+    const ProtocolMessage command = {.type = MESSAGE_MODE_COMMAND, .fields.modeCommand.request = request};
+    while (request == MODE_REQUEST_ESTOP || *transmissions <= MAX_RETRIES)
     {
         if (!SendMessage(port, &command, COMMAND_SEQ))
         {
-            return false;
+            return MODE_EXCHANGE_ERROR;
         }
+        ++*transmissions;
         ProtocolMessage reply;
         uint8_t seq;
         ReceiveResult result = ReceiveMessage(port, MESSAGE_COMMAND_RESPONSE, RESPONSE_TIMEOUT_MS, &seq, &reply);
@@ -238,22 +275,50 @@ static bool RunModeJetson(int port)
         }
         if (result != RECEIVE_OK)
         {
-            return false;
+            return MODE_EXCHANGE_ERROR;
         }
         const CommandResponse *response = &reply.fields.commandResponse;
         printf("Jetson RX 0x9F SEQ=%u refType=0x%02X refSeq=%u result=%u transmissions=%u\n",
                (unsigned)seq, (unsigned)response->commandType, (unsigned)response->commandSeq,
-               (unsigned)response->result, attempt + 1U);
-        return attempt == 1 && response->commandType == MESSAGE_MODE_COMMAND &&
-               response->commandSeq == COMMAND_SEQ && response->result == 0;
+               (unsigned)response->result, *transmissions);
+        if (response->commandType == MESSAGE_MODE_COMMAND && response->commandSeq == COMMAND_SEQ && response->result == 0)
+        {
+            return MODE_ACKNOWLEDGED;
+        }
+        return MODE_EXCHANGE_ERROR;
     }
-    return false;
+    return MODE_COMM_TIMEOUT;
+}
+
+static bool RunModeJetson(int port, const ModeScenario *scenario)
+{
+    unsigned transmissions = 0;
+    ModeResult result = SendModeCommand(port, scenario->request, &transmissions);
+    if (scenario->expectTimeout)
+    {
+        if (result != MODE_COMM_TIMEOUT || transmissions != scenario->expectedTransmissions)
+        {
+            return false;
+        }
+        printf("Jetson communication timeout: transmissions=%u retries=%u\n", transmissions, transmissions - 1U);
+        return true;
+    }
+    return result == MODE_ACKNOWLEDGED && transmissions == scenario->expectedTransmissions;
 }
 
 int main(int argc, char **argv)
 {
-    bool modeRetry = argc == 2 && strcmp(argv[1], "mode-retry") == 0;
-    if (argc != 1 && !modeRetry)
+    ModeScenario scenario = {.request = MODE_REQUEST_START, .droppedResponses = 1, .expectedTransmissions = 2};
+    bool testMode = argc == 2;
+    if (testMode && strcmp(argv[1], "estop-retry") == 0)
+    {
+        scenario = (ModeScenario){MODE_REQUEST_ESTOP, 4, 5, false};
+    }
+    else if (testMode && strcmp(argv[1], "mode-timeout") == 0)
+    {
+        scenario = (ModeScenario){MODE_REQUEST_START, 4, 4, true};
+    }
+    else if (argc != 1 && !(testMode && strcmp(argv[1], "mode-retry") == 0))
     {
         return EXIT_FAILURE;
     }
@@ -273,7 +338,7 @@ int main(int argc, char **argv)
     if (child == 0)
     {
         close(master);
-        bool success = modeRetry ? RunModeMock(slave) : RunMockStm32(slave);
+        bool success = testMode ? RunModeMock(slave, &scenario) : RunMockStm32(slave);
         if (!success)
         {
             fputs("Mock STM32 exchange failed\n", stderr);
@@ -284,8 +349,7 @@ int main(int argc, char **argv)
     }
 
     close(slave);
-    bool success = modeRetry ? RunModeJetson(master) : RunJetson(master);
-    close(master);
+    bool success = testMode ? RunModeJetson(master, &scenario) : RunJetson(master);
     if (!success)
     {
         fputs("Jetson exchange failed\n", stderr);
@@ -296,6 +360,7 @@ int main(int argc, char **argv)
     {
         result = waitpid(child, &childStatus, 0);
     } while (result < 0 && errno == EINTR);
+    close(master);
     return success && result == child && WIFEXITED(childStatus) && WEXITSTATUS(childStatus) == 0
                ? EXIT_SUCCESS : EXIT_FAILURE;
 }
