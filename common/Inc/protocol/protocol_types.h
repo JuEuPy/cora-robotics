@@ -3,6 +3,8 @@
 
 #include <stdint.h>
 
+#define MAX_PROTOCOL_PAYLOAD_BYTES 32U
+
 typedef enum
 {
     MESSAGE_MODE_COMMAND = 0x11,

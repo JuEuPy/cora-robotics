@@ -1,5 +1,5 @@
 #include "protocol/message_payload.h"
-#include "protocol/payload_validation.h"
+#include "protocol/protocol_types.h"
 
 #include <stdio.h>
 #include <string.h>

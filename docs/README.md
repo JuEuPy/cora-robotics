@@ -11,7 +11,7 @@ Jetson ↔ STM32 인터페이스 문서입니다. 목표는 **Jetson·STM·부�
 
 | 파일 | 내용 |
 |---|---|
-| [protocol.md](protocol.md) | 통신 프로토콜 v1.0 (UART 프레임, 메시지, 응답·순번, 모드·안전 규칙) |
+| [protocol.md](protocol.md) | 통신 프로토콜 v1.1 (UART 프레임, 메시지, 응답·순번, 모드·안전 규칙) |
 | [stm_log_protocol.md](stm_log_protocol.md) | 공유 제어 UART의 STM32 → Jetson 로그 메시지 제안 v0.1 |
 | [pinmap.md](pinmap.md) | STM32 핀맵과 CubeMX 설정 (Confluence 「Pin map」 사본) |
 | [logging.md](logging.md) | 공통 구조화 로깅 명세서 v1.0 초안 (자료형, 호출 규칙, JSONL 및 플랫폼별 저장 정책) |
