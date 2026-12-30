@@ -104,12 +104,7 @@ bool ReceiveFrameBytes(FrameReceiver *receiver, const uint8_t *input, size_t len
     if (receiver->used != 0U && (uint32_t)(nowMs - receiver->lastByteMs) >= FRAME_TIMEOUT_MS)
     {
         ++receiver->timeouts;
-        /* 끊긴 후보 안에 이미 완전히 도착한 다음 프레임이 있으면 먼저 전달한다. */
-        while (receiver->used != 0U)
-        {
-            ConsumeBytes(receiver, 1);
-            ProcessBufferedFrames(receiver, handler, context);
-        }
+        receiver->used = 0;
     }
     for (size_t i = 0; i < length; ++i)
     {

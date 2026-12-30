@@ -1,4 +1,5 @@
 #include "protocol/drive_command.h"
+#include "protocol/message_payload.h"
 
 #include <stdio.h>
 #include <string.h>
@@ -15,6 +16,20 @@ static bool CheckVector(DriveCommand expected, const uint8_t bytes[4])
 
 int main(void)
 {
+    const uint8_t padded[MAX_PROTOCOL_PAYLOAD_BYTES + 1U] = {0xc8, 0, 0x9c, 0xff};
+    const size_t lengths[] = {4, 32, 33};
+    for (size_t i = 0; i < sizeof(lengths) / sizeof(lengths[0]); ++i)
+    {
+        DriveCommand direct = {0};
+        ProtocolMessage generic = {0};
+        bool valid = lengths[i] <= MAX_PROTOCOL_PAYLOAD_BYTES;
+        if (DecodeDriveCommand(padded, lengths[i], &direct) != valid ||
+            DecodeMessagePayload(MESSAGE_DRIVE_COMMAND, padded, lengths[i], &generic) != valid)
+        {
+            puts("Drive decoder length disagreement");
+            return 1;
+        }
+    }
     const uint8_t extended[] = {0xc8, 0x00, 0x9c, 0xff, 0xa5};
     if (!CheckVector((DriveCommand){200, -100}, extended) ||
         !CheckVector((DriveCommand){INT16_MIN, INT16_MAX}, (uint8_t[]){0, 0x80, 0xff, 0x7f}) ||

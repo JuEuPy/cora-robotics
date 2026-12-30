@@ -130,9 +130,25 @@ static bool CheckValidationLayers(void)
            !ReceiveFrameBytes(&receiver, NULL, 1, 0, CaptureFrame, &capture);
 }
 
+static bool CheckTimeoutDiscard(void)
+{
+    FrameReceiver receiver = {0};
+    Capture capture = {0};
+    const uint8_t prefix[] = {0xa5, 0x5a, 32, 0x13, 1};
+    ReceiveFrameBytes(&receiver, prefix, sizeof(prefix), 100, CaptureFrame, &capture);
+    ReceiveFrameBytes(&receiver, HEARTBEAT, sizeof(HEARTBEAT), 101, CaptureFrame, &capture);
+    ReceiveFrameBytes(&receiver, NULL, 0, 121, CaptureFrame, &capture);
+    if (capture.count != 0 || receiver.used != 0 || receiver.timeouts != 1)
+    {
+        return false;
+    }
+    ReceiveFrameBytes(&receiver, DRIVE, sizeof(DRIVE), 122, CaptureFrame, &capture);
+    return CheckDrive(&capture);
+}
+
 int main(void)
 {
-    if (!CheckEncoding() || !CheckStream() || !CheckRecovery() || !CheckValidationLayers())
+    if (!CheckEncoding() || !CheckStream() || !CheckRecovery() || !CheckValidationLayers() || !CheckTimeoutDiscard())
     {
         puts("Protocol frame test failed");
         return 1;
